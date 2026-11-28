@@ -1,1 +1,28 @@
-.env.local
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# SQLite databases
+db.sqlite3
+db.sqlite3-journal
+*.sqlite3
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Collected static files
+staticfiles/
+
+# macOS
+.DS_Store
