@@ -35,15 +35,29 @@ python manage.py seed_demo
 python manage.py runserver 127.0.0.1:8000 --noreload
 ```
 
-## Implemented Endpoints
+## Endpoints
 
-- `GET /health/` — unauthenticated readiness check returning `{"status": "ok", "database": "ok"}`.
-- `POST /api/auth/login/` — SimpleJWT login returning `{access, refresh, user: {id, username, role}}`.
-- `POST /api/auth/refresh/` — SimpleJWT refresh returning `{access}`.
-- `GET /api/auth/me/` — authenticated user identity `{id, username, role}`.
-- `GET/POST /api/users/` — admin-only user listing and creation (`auditor` or `technician` only).
-- `GET/PATCH /api/users/<id>/` — admin-only user retrieval and `role` / `is_active` updates (blocks self-modification and deactivating/demoting the last active admin).
-- `POST /api/users/<id>/set-password/` — admin-only password reset enforcing min 12 chars, no whitespace, and Django password validators.
+| Method & Path | Access | Description |
+| --- | --- | --- |
+| `GET /health/` | Public | Unauthenticated readiness check (`{"status": "ok", "database": "ok"}`). |
+| `POST /api/auth/login/` | Public | SimpleJWT login returning `{access, refresh, user: {id, username, role}}`. |
+| `POST /api/auth/refresh/` | Public | SimpleJWT refresh returning `{access}` (rejects deactivated users). |
+| `GET /api/auth/me/` | Any authenticated | Current active user `{id, username, role}`. |
+| `GET /api/locations/` | Any authenticated | All 25 grid locations (`A1..E5`) with inline stored `pallet` or `null`. |
+| `GET /api/pallets/?status=stored\|unloaded` | Any authenticated | List pallets, optionally filtered by `status`. |
+| `GET /api/pallets/<id>/` | Any authenticated | Retrieve a single pallet record. |
+| `POST /api/operations/load/` | Technician / Admin | Atomically load a pallet into a free storage bay (`201`, `{location, pallet}`). |
+| `POST /api/operations/unload/` | Technician / Admin | Atomically unload a stored pallet back to `A1` (`200`, `{location, pallet}`). |
+| `GET /api/shuttle/` | Any authenticated | Current shuttle identifier, status, battery percentage, and timestamp. |
+| `GET /api/dashboard/` | Auditor / Admin | Capacity (`24`), live `occupied`/`free`, 7-day `Asia/Kolkata` history, `recent_movements` (10), and `pallets_summary`. |
+| `GET /api/movements/?limit=N` | Auditor / Admin | Newest-first movement audit log (`limit` 1..500, default 100). |
+| `GET /api/users/` | Admin | List all user accounts. |
+| `POST /api/users/` | Admin | Create an `auditor` or `technician` account (admin creation blocked). |
+| `GET /api/users/<id>/` | Admin | Retrieve a user account. |
+| `PATCH /api/users/<id>/` | Admin | Update `role` or `is_active` (protects self and last active admin). |
+| `POST /api/users/<id>/set-password/` | Admin | Reset a user's password (12–128 chars, no whitespace, Django validators). |
+
+All errors follow `{"detail", "code", "field_errors"}`.
 
 ## Tests
 

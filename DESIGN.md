@@ -15,6 +15,13 @@ This document records implementation choices made where requirements left room f
 - **Password validation**: Both user creation and `POST /api/users/<id>/set-password/` disable DRF whitespace trimming (`trim_whitespace=False`) so leading/trailing spaces are rejected rather than stripped, enforce 12–128 characters with zero whitespace, and run Django's configured `AUTH_PASSWORD_VALIDATORS`.
 - **Uniform error envelope**: `config.exceptions.custom_exception_handler` (plus JSON `handler404`/`handler500`) normalizes all errors into `{"detail", "code", "field_errors"}`.
 
+## Warehouse Operations, Queries, and Dashboard
+
+- **SQLite concurrency**: SQLite connections set `timeout=20` and `transaction_mode="IMMEDIATE"` so concurrent write operations serialize cleanly at transaction start instead of failing snapshot upgrades. Both SQLite and PostgreSQL also guard against races using an inner `transaction.atomic()` savepoint around `Pallet.objects.create(...)` that maps partial unique constraint `IntegrityError`s to HTTP `409` (`location_occupied`, `duplicate_pallet`, `duplicate_barcode`).
+- **Load/unload payloads & shuttle rule**: `POST /api/operations/load/` returns `201 Created` and `POST /api/operations/unload/` returns `200 OK`, both returning `{"location": <updated location with inline pallet|null>, "pallet": <pallet>}`. Operations reject with `409 shuttle_unavailable` when the configured shuttle's status is `fault` or `offline`.
+- **Dashboard history definition**: `warehouse.services.build_occupancy_history` builds 7 chronological daily entries ending today in `Asia/Kolkata`. Past days count pallets where `loaded_at <= 23:59:59.999999 IST` and (`unloaded_at is None` or `unloaded_at > 23:59:59.999999 IST`); today's entry equals the live `status="stored"` count, and `free = 24 - occupied`.
+- **Movement limit**: `GET /api/movements/` returns a JSON array ordered newest-first (`-created_at`, `-id`), bounded by `?limit=` (default `100`, valid range `1..500`).
+
 ## Data Model Decisions
 
 - **`Location` coordinates**: Columns `col` are stored as `"A"`..`"E"` (`CharField(max_length=1)`) and rows `row` as `1`..`5` (`PositiveSmallIntegerField`), matching the brief's `A–E` columns and `1–5` rows with `code = f"{col}{row}"`. A database `CheckConstraint` enforces that `is_transfer_point` is `True` if and only if `code == "A1"`.

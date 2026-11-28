@@ -1,6 +1,8 @@
 """Custom DRF exception handling ensuring uniform error responses."""
 
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.http import Http404
 from rest_framework import status
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.settings import api_settings
@@ -47,6 +49,10 @@ def _collect_codes(codes) -> list[str]:
 
 
 def _resolve_error_code(exc: Exception, data) -> str:
+    if isinstance(exc, Http404):
+        return "not_found"
+    if isinstance(exc, DjangoPermissionDenied):
+        return "permission_denied"
     if isinstance(data, dict) and isinstance(data.get("code"), str) and data["code"]:
         return data["code"]
 
