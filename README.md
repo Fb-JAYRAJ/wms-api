@@ -28,9 +28,9 @@ Copy [.env.example](.env.example) to `.env.local` (never commit real secrets) or
 
 | Variable | Required | Default / Example | Description |
 | --- | --- | --- | --- |
-| `SQLITE_PATH` | No (local) | `db.sqlite3` | Local SQLite database file path when `DATABASE_URL` is unset. |
-| `DATABASE_URL` | Hosted | `postgresql://user:<password>@host:5432/dbname?sslmode=require` | Relational database URL (PostgreSQL); overrides `SQLITE_PATH` when set. |
-| `DJANGO_SECRET_KEY` | Hosted | `<random-secret-key>` | Signing key for JWT/sessions. Required when `DATABASE_URL` is set and `DJANGO_DEBUG!=1`; locally falls back to an ephemeral key per process if unset. |
+| `SQLITE_PATH` | No (local) | `db.sqlite3` | Local SQLite database path. Takes precedence over `DATABASE_URL` when set; defaults to `db.sqlite3` when neither is set. |
+| `DATABASE_URL` | Hosted | `postgresql://user:<password>@host:5432/dbname?sslmode=require` | Relational database URL (PostgreSQL) used when `SQLITE_PATH` is unset. |
+| `DJANGO_SECRET_KEY` | Hosted | `<random-secret-key>` | Signing key for JWT/sessions. Required when `DATABASE_URL` is active (`SQLITE_PATH` unset) and `DJANGO_DEBUG!=1`; locally falls back to an ephemeral key per process if unset. |
 | `DJANGO_ALLOWED_HOSTS` | No | `127.0.0.1,localhost` | Comma-separated list of allowed HTTP `Host` headers. |
 | `CORS_ALLOWED_ORIGINS` | UI cross-origin | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed frontend origins for CORS. |
 | `DJANGO_DEBUG` | No | `0` (`False`) | Set to `1` to enable Django debug mode; defaults to `False`. |
@@ -66,7 +66,7 @@ python manage.py runserver 127.0.0.1:8000 --noreload
 
 ## Hosted Deployment Differences
 
-- **Database (`DATABASE_URL`)**: Hosted environments use PostgreSQL via `dj-database-url` and `psycopg[binary]` (`conn_max_age=600`, `conn_health_checks=True`) with row-level `SELECT ... FOR UPDATE` locking. Local development uses SQLite (`SQLITE_PATH`) with `timeout=20` and `transaction_mode="IMMEDIATE"` (SQLite options are never applied to Postgres configs).
+- **Database (`DATABASE_URL` vs. `SQLITE_PATH`)**: If `SQLITE_PATH` is set, SQLite is always used (`timeout=20`, `transaction_mode="IMMEDIATE"`), even if `DATABASE_URL` is also set. Otherwise, hosted environments configure PostgreSQL via `DATABASE_URL` (`dj-database-url` + `psycopg[binary]`, `conn_max_age=600`, `conn_health_checks=True`) with row-level `SELECT ... FOR UPDATE` locking and no SQLite-only options. If neither variable is set, Django defaults to `db.sqlite3`.
 - **Static Files (`whitenoise`)**: Hosted builds run `python manage.py collectstatic --noinput` into `STATIC_ROOT` (`staticfiles/`). When `staticfiles/` exists, `WHITENOISE_AUTOREFRESH` is `False` so WhiteNoise serves pre-indexed files from memory; locally without `staticfiles/`, `WHITENOISE_AUTOREFRESH` stays enabled so startup emits no directory warning.
 - **WSGI Server (`gunicorn`)**: Hosted environments run `gunicorn config.wsgi:application` with `DJANGO_DEBUG=0`, a persistent `DJANGO_SECRET_KEY`, and explicit `DJANGO_ALLOWED_HOSTS` / `CORS_ALLOWED_ORIGINS`, rather than Django's single-process `runserver`.
 
@@ -83,15 +83,15 @@ All JSON errors follow `{"detail": "...", "code": "...", "field_errors": {...}}`
 | `GET /api/locations/` | Any active authenticated | — | `200` list of 25 `[{code, row, col, is_transfer_point, pallet\|null}]` |
 | `GET /api/pallets/` | Any active authenticated | Optional `?status=stored\|unloaded` | `200` list of pallets |
 | `GET /api/pallets/<id>/` | Any active authenticated | — | `200` pallet object |
-| `POST /api/operations/load/` | Technician / Admin | `{pallet_number, barcode, item_name, quantity, location}` | `201` `{location, pallet}` (`409` on `location_occupied`, `duplicate_pallet`, `duplicate_barcode`, `shuttle_unavailable`; `400` on `invalid_location` / field errors) |
-| `POST /api/operations/unload/` | Technician / Admin | `{location}` | `200` `{location, pallet}` (`409` on `location_empty`, `shuttle_unavailable`; `400` on `invalid_location`) |
+| `POST /api/operations/load/` | Technician / Admin | `{pallet_number, barcode, item_name, quantity, location}` | `201` `{location, pallet}` (`409` on `location_occupied`, `duplicate_pallet`, `duplicate_barcode`; `400` on `invalid_location` / field errors) |
+| `POST /api/operations/unload/` | Technician / Admin | `{location}` | `200` `{location, pallet}` (`409` on `location_empty`; `400` on `invalid_location`) |
 | `GET /api/shuttle/` | Any active authenticated | — | `200` `{id, identifier, status, battery_percent, updated_at}` |
 | `GET /api/dashboard/` | Auditor / Admin | — | `200` `{capacity: 24, occupied, free, history: [{date, occupied, free}] x7, recent_movements, pallets_summary}` |
 | `GET /api/movements/` | Auditor / Admin | Optional `?limit=1..500` (default `100`) | `200` newest-first movement list |
 | `GET /api/users/` | Admin | — | `200` list of `[{id, username, role, is_active, date_joined}]` |
 | `POST /api/users/` | Admin | `{username, password, role}` (`auditor` \| `technician`) | `201` created user |
 | `GET /api/users/<id>/` | Admin | — | `200` user object |
-| `PATCH /api/users/<id>/` | Admin | `{role?, is_active?}` | `200` updated user (blocks self-modification & last active admin demotion/deactivation) |
+| `PATCH /api/users/<id>/` | Admin | `{role?, is_active?}` (`role` in `auditor` \| `technician`) | `200` updated user (blocks `admin` role assignment, self-modification, & last active admin demotion/deactivation) |
 | `POST /api/users/<id>/set-password/` | Admin | `{password}` | `200` `{"detail": "Password updated successfully.", "id": <id>}` |
 
 ## Running Tests

@@ -12,11 +12,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "") == "1"
 
+_sqlite_path = os.environ.get("SQLITE_PATH", "").strip()
 _database_url = os.environ.get("DATABASE_URL", "").strip()
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
-    if _database_url and not DEBUG:
+    if _database_url and not _sqlite_path and not DEBUG:
         raise ImproperlyConfigured(
             "DJANGO_SECRET_KEY environment variable must be set when DATABASE_URL is configured."
         )
@@ -75,25 +76,24 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-if _database_url:
+if _sqlite_path or not _database_url:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": _sqlite_path or str(BASE_DIR / "db.sqlite3"),
+            "OPTIONS": {
+                "timeout": 20,
+                "transaction_mode": "IMMEDIATE",
+            },
+        }
+    }
+else:
     DATABASES = {
         "default": dj_database_url.parse(
             _database_url,
             conn_max_age=600,
             conn_health_checks=True,
         )
-    }
-else:
-    _sqlite_path = os.environ.get("SQLITE_PATH", "").strip() or str(BASE_DIR / "db.sqlite3")
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": _sqlite_path,
-            "OPTIONS": {
-                "timeout": 20,
-                "transaction_mode": "IMMEDIATE",
-            },
-        }
     }
 
 AUTH_USER_MODEL = "accounts.User"

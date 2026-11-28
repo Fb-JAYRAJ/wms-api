@@ -203,3 +203,52 @@ class SettingsConfigurationTests(SimpleTestCase):
                 self.assertNotIn("transaction_mode", options)
         finally:
             importlib.reload(settings_module)
+
+    def test_database_selection_precedence_sqlite_path_over_database_url_over_default(self):
+        try:
+            # 1. SQLITE_PATH wins even if DATABASE_URL is also set (and requires no secret key)
+            with patch.dict(
+                os.environ,
+                {
+                    "SQLITE_PATH": "/tmp/precedence-eval.sqlite3",
+                    "DATABASE_URL": "postgres://user:secret@pg.example.com:5432/warehouse",
+                },
+                clear=True,
+            ):
+                reloaded = importlib.reload(settings_module)
+                db_cfg = reloaded.DATABASES["default"]
+                self.assertEqual(db_cfg["ENGINE"], "django.db.backends.sqlite3")
+                self.assertEqual(db_cfg["NAME"], "/tmp/precedence-eval.sqlite3")
+                self.assertEqual(
+                    db_cfg["OPTIONS"],
+                    {"timeout": 20, "transaction_mode": "IMMEDIATE"},
+                )
+
+            # 2. DATABASE_URL used when SQLITE_PATH is unset/blank
+            with patch.dict(
+                os.environ,
+                {
+                    "SQLITE_PATH": "   ",
+                    "DJANGO_SECRET_KEY": "prod-secret-key",
+                    "DATABASE_URL": "postgres://user:secret@pg.example.com:5432/warehouse",
+                },
+                clear=True,
+            ):
+                reloaded = importlib.reload(settings_module)
+                db_cfg = reloaded.DATABASES["default"]
+                self.assertEqual(db_cfg["ENGINE"], "django.db.backends.postgresql")
+                self.assertNotIn("timeout", db_cfg.get("OPTIONS", {}))
+                self.assertNotIn("transaction_mode", db_cfg.get("OPTIONS", {}))
+
+            # 3. Default db.sqlite3 used when neither SQLITE_PATH nor DATABASE_URL is set
+            with patch.dict(os.environ, {}, clear=True):
+                reloaded = importlib.reload(settings_module)
+                db_cfg = reloaded.DATABASES["default"]
+                self.assertEqual(db_cfg["ENGINE"], "django.db.backends.sqlite3")
+                self.assertEqual(db_cfg["NAME"], str(reloaded.BASE_DIR / "db.sqlite3"))
+                self.assertEqual(
+                    db_cfg["OPTIONS"],
+                    {"timeout": 20, "transaction_mode": "IMMEDIATE"},
+                )
+        finally:
+            importlib.reload(settings_module)

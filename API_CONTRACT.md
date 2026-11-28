@@ -16,13 +16,13 @@ Roles: admin, auditor, technician. JSON everywhere. Auth: SimpleJWT bearer token
 - GET  /api/dashboard/               auditor|admin; {capacity,occupied,free,history:[{date,occupied,free}] x7,recent_movements,pallets_summary}
 - GET  /api/movements/               auditor|admin
 - GET/POST /api/users/               admin
-- PATCH /api/users/<id>/             admin; role, is_active
+- PATCH /api/users/<id>/             admin; role (auditor|technician), is_active
 - POST /api/users/<id>/set-password/ admin; {password}
 
 ## Errors (every error response)
 {"detail": "human readable", "code": "machine_code", "field_errors": {"field": ["msg"]}}
 Statuses: 400 validation, 401 unauthenticated, 403 forbidden, 404 not found, 409 conflict.
-Codes include: location_occupied, duplicate_pallet, duplicate_barcode, shuttle_unavailable, location_empty, invalid_location.
+Codes include: location_occupied, duplicate_pallet, duplicate_barcode, location_empty, invalid_location.
 
 ## Rules
 - A1 is the transfer point: never storable, never unloadable.

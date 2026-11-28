@@ -290,6 +290,45 @@ class AuthAndUserAdminAPITests(TestCase):
         err = assert_error_envelope(self, create_admin, 400)
         self.assertIn("role", err["field_errors"])
 
+    def test_patch_user_role_to_admin_returns_400_while_allowing_auditor_and_technician(self):
+        second_admin = User.objects.create_user(
+            username="second_admin_patch",
+            password="SecondAdminPass99!",
+            role=User.Role.ADMIN,
+        )
+        admin_client = self._auth_client(self.admin.username, self.admin_password)
+
+        # Admin cannot promote technician or auditor to admin, nor assign admin via PATCH
+        for target in (self.tech, self.auditor, second_admin):
+            res = admin_client.patch(
+                f"/api/users/{target.id}/",
+                {"role": "admin"},
+                format="json",
+            )
+            err = assert_error_envelope(self, res, 400)
+            self.assertIn("role", err["field_errors"])
+
+        self.tech.refresh_from_db()
+        self.assertEqual(self.tech.role, User.Role.TECHNICIAN)
+
+        # Switching between auditor and technician works
+        to_auditor = admin_client.patch(
+            f"/api/users/{self.tech.id}/",
+            {"role": "auditor"},
+            format="json",
+        )
+        self.assertEqual(to_auditor.status_code, 200)
+        self.assertEqual(to_auditor.json()["role"], "auditor")
+
+        # Demoting another admin when at least one active admin remains works
+        demote_other = admin_client.patch(
+            f"/api/users/{second_admin.id}/",
+            {"role": "technician"},
+            format="json",
+        )
+        self.assertEqual(demote_other.status_code, 200)
+        self.assertEqual(demote_other.json()["role"], "technician")
+
     def test_password_rules_enforced_on_create_and_set_password(self):
         admin_client = self._auth_client(self.admin.username, self.admin_password)
 

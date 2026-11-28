@@ -10,23 +10,11 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from config.exceptions import ConflictError
-from warehouse.models import Location, Movement, Pallet, Shuttle
+from warehouse.models import Location, Movement, Pallet
 
 WAREHOUSE_CAPACITY = 24
 KOLKATA_TZ = ZoneInfo("Asia/Kolkata")
 LOCATION_CODE_RE = re.compile(r"^[A-E][1-5]$")
-
-
-def _ensure_shuttle_available() -> None:
-    shuttle = Shuttle.objects.select_for_update().order_by("id").first()
-    if shuttle is not None and shuttle.status in (
-        Shuttle.Status.FAULT,
-        Shuttle.Status.OFFLINE,
-    ):
-        raise ConflictError(
-            f"Shuttle {shuttle.identifier} is currently {shuttle.status}.",
-            code="shuttle_unavailable",
-        )
 
 
 def _conflict_from_integrity_error(
@@ -77,10 +65,8 @@ def load_pallet(
     item_name: str,
     quantity: int,
 ) -> tuple[Location, Pallet]:
-    """Atomically validate shuttle/location/uniqueness and load a pallet into storage."""
+    """Atomically validate location/uniqueness and load a pallet into storage."""
     with transaction.atomic():
-        _ensure_shuttle_available()
-
         location = Location.objects.select_for_update().filter(code=location_code).first()
         if location is None or location.is_transfer_point:
             raise ValidationError(
@@ -141,10 +127,8 @@ def load_pallet(
 
 
 def unload_pallet(*, user, location_code: str) -> tuple[Location, Pallet]:
-    """Atomically validate shuttle/location/occupancy and unload a pallet from storage."""
+    """Atomically validate location/occupancy and unload a pallet from storage."""
     with transaction.atomic():
-        _ensure_shuttle_available()
-
         location = Location.objects.select_for_update().filter(code=location_code).first()
         if location is None or location.is_transfer_point:
             raise ValidationError(

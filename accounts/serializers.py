@@ -73,8 +73,21 @@ class RefreshSerializer(TokenRefreshSerializer):
             ) from exc
 
 
+ASSIGNABLE_ROLE_CHOICES = (
+    (User.Role.AUDITOR, "Auditor"),
+    (User.Role.TECHNICIAN, "Technician"),
+)
+
+
 class UserAdminSerializer(serializers.ModelSerializer):
     """Serializer for listing, inspecting, and updating users by admins."""
+
+    role = serializers.ChoiceField(
+        choices=ASSIGNABLE_ROLE_CHOICES,
+        error_messages={
+            "invalid_choice": "Role must be auditor or technician; admin role cannot be assigned via API."
+        },
+    )
 
     class Meta:
         model = User
@@ -133,11 +146,6 @@ class UserAdminSerializer(serializers.ModelSerializer):
 class UserCreateSerializer(serializers.ModelSerializer):
     """Create a new auditor or technician account (admins cannot create other admins)."""
 
-    CREATABLE_ROLE_CHOICES = (
-        (User.Role.AUDITOR, "Auditor"),
-        (User.Role.TECHNICIAN, "Technician"),
-    )
-
     username = serializers.CharField(
         max_length=150,
         validators=[
@@ -150,7 +158,7 @@ class UserCreateSerializer(serializers.ModelSerializer):
     )
     password = serializers.CharField(write_only=True, trim_whitespace=False)
     role = serializers.ChoiceField(
-        choices=CREATABLE_ROLE_CHOICES,
+        choices=ASSIGNABLE_ROLE_CHOICES,
         error_messages={
             "invalid_choice": "Role must be auditor or technician; admins cannot create admin accounts."
         },

@@ -661,52 +661,34 @@ class WarehouseAPITests(TestCase):
         )
         self.assertEqual(reload_res.status_code, 201)
 
-    def test_shuttle_unavailable_blocks_load_and_unload(self):
+    def test_load_and_unload_ignore_shuttle_status(self):
         tech_client = self._client_for("wh_tech", "TechPassword123!")
-        self.assertEqual(
-            tech_client.post(
-                "/api/operations/load/",
-                self._load_payload(location="B2"),
-                format="json",
-            ).status_code,
-            201,
-        )
 
-        for bad_status in (Shuttle.Status.FAULT, Shuttle.Status.OFFLINE):
-            self.shuttle.status = bad_status
+        for shuttle_status in (Shuttle.Status.FAULT, Shuttle.Status.OFFLINE):
+            self.shuttle.status = shuttle_status
             self.shuttle.save()
 
-            load_blocked = tech_client.post(
+            load_res = tech_client.post(
                 "/api/operations/load/",
-                self._load_payload(pallet_number="PLT-NEW", barcode="BC-NEW", location="B3"),
-                format="json",
-            )
-            _assert_error(self, load_blocked, 409, "shuttle_unavailable")
-
-            unload_blocked = tech_client.post(
-                "/api/operations/unload/",
-                {"location": "B2"},
-                format="json",
-            )
-            _assert_error(self, unload_blocked, 409, "shuttle_unavailable")
-
-            # A1 is still rejected as 400 invalid_location even when shuttle is down
-            _assert_error(
-                self,
-                tech_client.post(
-                    "/api/operations/load/",
-                    self._load_payload(pallet_number="PLT-A1", barcode="BC-A1", location="A1"),
-                    format="json",
+                self._load_payload(
+                    pallet_number=f"PLT-{shuttle_status}",
+                    barcode=f"BC-{shuttle_status}",
+                    location="B3",
                 ),
-                400,
-                "invalid_location",
+                format="json",
             )
-            _assert_error(
-                self,
-                tech_client.post("/api/operations/unload/", {"location": "A1"}, format="json"),
-                400,
-                "invalid_location",
+            self.assertEqual(load_res.status_code, 201)
+
+            unload_res = tech_client.post(
+                "/api/operations/unload/",
+                {"location": "B3"},
+                format="json",
             )
+            self.assertEqual(unload_res.status_code, 200)
+
+            shuttle_res = tech_client.get("/api/shuttle/")
+            self.assertEqual(shuttle_res.status_code, 200)
+            self.assertEqual(shuttle_res.json()["status"], shuttle_status)
 
     def test_integrity_error_race_mapping_returns_409_codes(self):
         b2 = Location.objects.get(code="B2")
