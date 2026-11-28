@@ -146,6 +146,10 @@ class SettingsConfigurationTests(SimpleTestCase):
                     reloaded.DATABASES["default"]["NAME"],
                     "/tmp/custom-wms.sqlite3",
                 )
+                self.assertEqual(
+                    reloaded.DATABASES["default"]["OPTIONS"],
+                    {"timeout": 20, "transaction_mode": "IMMEDIATE"},
+                )
 
             with patch.dict(
                 os.environ,
@@ -157,11 +161,14 @@ class SettingsConfigurationTests(SimpleTestCase):
             ):
                 reloaded = importlib.reload(settings_module)
                 self.assertFalse(reloaded.DEBUG)
-                self.assertEqual(
-                    reloaded.DATABASES["default"]["ENGINE"],
-                    "django.db.backends.postgresql",
-                )
-                self.assertEqual(reloaded.DATABASES["default"]["NAME"], "wms_db")
+                pg_db = reloaded.DATABASES["default"]
+                self.assertEqual(pg_db["ENGINE"], "django.db.backends.postgresql")
+                self.assertEqual(pg_db["NAME"], "wms_db")
+                self.assertEqual(pg_db["CONN_MAX_AGE"], 600)
+                self.assertTrue(pg_db["CONN_HEALTH_CHECKS"])
+                pg_options = pg_db.get("OPTIONS", {})
+                self.assertNotIn("timeout", pg_options)
+                self.assertNotIn("transaction_mode", pg_options)
 
             with patch.dict(
                 os.environ,
@@ -170,5 +177,29 @@ class SettingsConfigurationTests(SimpleTestCase):
             ):
                 with self.assertRaises(ImproperlyConfigured):
                     importlib.reload(settings_module)
+        finally:
+            importlib.reload(settings_module)
+
+    def test_postgres_database_url_excludes_sqlite_options(self):
+        try:
+            with patch.dict(
+                os.environ,
+                {
+                    "DJANGO_SECRET_KEY": "prod-secret-key",
+                    "DATABASE_URL": "postgres://user:secret@pg.example.com:5432/warehouse?sslmode=require",
+                },
+                clear=True,
+            ):
+                reloaded = importlib.reload(settings_module)
+                db_cfg = reloaded.DATABASES["default"]
+                self.assertEqual(db_cfg["ENGINE"], "django.db.backends.postgresql")
+                self.assertEqual(db_cfg["HOST"], "pg.example.com")
+                self.assertEqual(db_cfg["PORT"], 5432)
+                self.assertEqual(db_cfg["NAME"], "warehouse")
+                self.assertEqual(db_cfg["USER"], "user")
+                options = db_cfg.get("OPTIONS", {})
+                self.assertEqual(options.get("sslmode"), "require")
+                self.assertNotIn("timeout", options)
+                self.assertNotIn("transaction_mode", options)
         finally:
             importlib.reload(settings_module)
