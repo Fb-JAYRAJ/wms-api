@@ -9,7 +9,7 @@ from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from accounts.permissions import IsAdminRole, IsAuditorOrAdmin, IsTechnicianOrAdmin
-from accounts.serializers import UserAdminSerializer
+from accounts.serializers import UserAdminSerializer, UserCreateSerializer
 
 User = get_user_model()
 
@@ -492,3 +492,29 @@ class AuthAndUserAdminAPITests(TestCase):
             format="json",
         )
         assert_error_envelope(self, login_after_deactivation, 401)
+
+    def test_non_numeric_user_id_returns_404_and_duplicate_create_race_returns_400(self):
+        admin_client = self._auth_client(self.admin.username, self.admin_password)
+
+        for method, path, body in (
+            ("get", "/api/users/abc/", None),
+            ("patch", "/api/users/abc/", {"role": "auditor"}),
+            ("post", "/api/users/abc/set-password/", {"password": "ValidPassword123!"}),
+        ):
+            res = (
+                getattr(admin_client, method)(path, body, format="json")
+                if body is not None
+                else getattr(admin_client, method)(path)
+            )
+            assert_error_envelope(self, res, 404)
+
+        serializer = UserCreateSerializer()
+        with self.assertRaises(Exception) as ctx:
+            serializer.create(
+                {
+                    "username": self.tech.username,
+                    "password": "ValidPassword123!",
+                    "role": User.Role.TECHNICIAN,
+                }
+            )
+        self.assertIn("username", ctx.exception.detail)

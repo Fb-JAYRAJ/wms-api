@@ -2,7 +2,7 @@
 
 from django.contrib.auth.password_validation import validate_password as django_validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed, ErrorDetail
 from rest_framework.validators import UniqueValidator
@@ -178,11 +178,18 @@ class UserCreateSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        return User.objects.create_user(
-            username=validated_data["username"],
-            password=validated_data["password"],
-            role=validated_data["role"],
-        )
+        try:
+            with transaction.atomic():
+                return User.objects.create_user(
+                    username=validated_data["username"],
+                    password=validated_data["password"],
+                    role=validated_data["role"],
+                )
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"username": ["A user with that username already exists."]},
+                code="unique",
+            ) from exc
 
 
 class SetPasswordSerializer(serializers.Serializer):

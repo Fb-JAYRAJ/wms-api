@@ -14,7 +14,7 @@ from warehouse.models import Location, Movement, Pallet
 
 WAREHOUSE_CAPACITY = 24
 KOLKATA_TZ = ZoneInfo("Asia/Kolkata")
-LOCATION_CODE_RE = re.compile(r"^[A-E][1-5]$")
+LOCATION_CODE_RE = re.compile(r"^[A-E][1-5]\Z")
 
 
 def _conflict_from_integrity_error(

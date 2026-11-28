@@ -1,18 +1,22 @@
 import importlib
+import json
 import os
+import tempfile
 import warnings
 from unittest.mock import patch
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.test import SimpleTestCase, TestCase
+from django.core.management import call_command
+from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.test import APIRequestFactory
 from whitenoise.middleware import WhiteNoiseMiddleware
 
 import config.settings as settings_module
 from config.exceptions import ConflictError, custom_exception_handler
+from config.views import json_500
 
 
 class HealthAndSettingsTests(TestCase):
@@ -35,6 +39,15 @@ class HealthAndSettingsTests(TestCase):
         self.assertEqual(
             response.json(),
             {"detail": "Not found.", "code": "not_found", "field_errors": {}},
+        )
+
+    def test_json_500_returns_contract_error_envelope(self):
+        request = APIRequestFactory().get("/api/error/")
+        response = json_500(request)
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            json.loads(response.content),
+            {"detail": "Internal server error.", "code": "server_error", "field_errors": {}},
         )
 
 
@@ -107,6 +120,16 @@ class SettingsConfigurationTests(SimpleTestCase):
         self.assertFalse(settings.DEBUG)
         self.assertEqual(settings.AUTH_USER_MODEL, "accounts.User")
         self.assertTrue(settings.WHITENOISE_AUTOREFRESH)
+        self.assertEqual(
+            settings.SECURE_PROXY_SSL_HEADER,
+            ("HTTP_X_FORWARDED_PROTO", "https"),
+        )
+
+    def test_collectstatic_succeeds_into_temp_directory(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with override_settings(STATIC_ROOT=tmpdir):
+                call_command("collectstatic", interactive=False, verbosity=0)
+            self.assertTrue(os.path.isdir(os.path.join(tmpdir, "admin")))
 
     def test_whitenoise_middleware_emits_no_warning_without_staticfiles_dir(self):
         with warnings.catch_warnings(record=True) as caught:
@@ -125,7 +148,7 @@ class SettingsConfigurationTests(SimpleTestCase):
                     "DJANGO_DEBUG": "1",
                     "DJANGO_SECRET_KEY": "test-secret-key-for-settings",
                     "DJANGO_ALLOWED_HOSTS": "api.example.com, localhost",
-                    "CORS_ALLOWED_ORIGINS": "https://ui.example.com, http://localhost:5173",
+                    "CORS_ALLOWED_ORIGINS": "https://ui.example.com/, http://localhost:5173",
                     "SQLITE_PATH": "/tmp/custom-wms.sqlite3",
                 },
                 clear=True,

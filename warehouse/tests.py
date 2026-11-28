@@ -543,6 +543,8 @@ class WarehouseAPITests(TestCase):
         # Validation failures (400)
         invalid_cases = [
             ({"location": "A1"}, "invalid_location", "location"),
+            ({"location": "B2\n"}, "invalid_location", "location"),
+            ({"location": "A1\n"}, "invalid_location", "location"),
             ({"location": "Z9"}, "invalid_location", "location"),
             ({"location": "b2"}, "invalid_location", "location"),
             ({"location": ""}, "invalid_location", "location"),
@@ -649,6 +651,12 @@ class WarehouseAPITests(TestCase):
         _assert_error(
             self,
             tech_client.post("/api/operations/unload/", {"location": "Z9"}, format="json"),
+            400,
+            "invalid_location",
+        )
+        _assert_error(
+            self,
+            tech_client.post("/api/operations/unload/", {"location": "B2\n"}, format="json"),
             400,
             "invalid_location",
         )

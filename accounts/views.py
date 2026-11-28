@@ -56,6 +56,7 @@ class UserAdminViewSet(
     queryset = User.objects.order_by("id")
     permission_classes = (IsAuthenticated, IsAdminRole)
     http_method_names = ["get", "post", "patch", "head", "options"]
+    lookup_value_regex = r"\d+"
 
     def get_serializer_class(self):
         if self.action == "create":

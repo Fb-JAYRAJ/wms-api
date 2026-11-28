@@ -29,8 +29,11 @@ ALLOWED_HOSTS = [host.strip() for host in _allowed_hosts.split(",") if host.stri
 
 _cors_origins = os.environ.get("CORS_ALLOWED_ORIGINS", "")
 CORS_ALLOWED_ORIGINS = [
-    origin.strip() for origin in _cors_origins.split(",") if origin.strip()
+    origin.strip().rstrip("/")
+    for origin in _cors_origins.split(",")
+    if origin.strip().rstrip("/")
 ]
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
