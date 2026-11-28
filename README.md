@@ -35,7 +35,15 @@ python manage.py seed_demo
 python manage.py runserver 127.0.0.1:8000 --noreload
 ```
 
-`GET /health/` returns `200 OK` JSON (`{"status": "ok", "database": "ok"}`) without authentication.
+## Implemented Endpoints
+
+- `GET /health/` — unauthenticated readiness check returning `{"status": "ok", "database": "ok"}`.
+- `POST /api/auth/login/` — SimpleJWT login returning `{access, refresh, user: {id, username, role}}`.
+- `POST /api/auth/refresh/` — SimpleJWT refresh returning `{access}`.
+- `GET /api/auth/me/` — authenticated user identity `{id, username, role}`.
+- `GET/POST /api/users/` — admin-only user listing and creation (`auditor` or `technician` only).
+- `GET/PATCH /api/users/<id>/` — admin-only user retrieval and `role` / `is_active` updates (blocks self-modification and deactivating/demoting the last active admin).
+- `POST /api/users/<id>/set-password/` — admin-only password reset enforcing min 12 chars, no whitespace, and Django password validators.
 
 ## Tests
 

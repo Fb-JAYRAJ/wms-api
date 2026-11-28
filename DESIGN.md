@@ -6,7 +6,14 @@ This document records implementation choices made where requirements left room f
 
 - **Ephemeral local `DJANGO_SECRET_KEY` fallback**: When `DJANGO_SECRET_KEY` is unset, `config/settings.py` raises `ImproperlyConfigured` if `DATABASE_URL` is configured with `DEBUG=False`, preventing insecure hosted deployments. For local SQLite tooling and automated evaluation (`migrate`, `seed_demo`, `runserver --noreload`), it falls back to `django.core.management.utils.get_random_secret_key()` so no static secret string is committed to the repository.
 - **`ALLOWED_HOSTS` default**: Defaults to `127.0.0.1,localhost` when `DJANGO_ALLOWED_HOSTS` is unset, and `evaluation.json` sets `DJANGO_ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS` (`{ui_url}`) per `Design_Round.md`.
-- **Static files storage**: Uses `whitenoise.storage.CompressedStaticFilesStorage` instead of manifest storage so `DEBUG=False` local evaluation runs do not require running `collectstatic` beforehand.
+- **Static files storage**: Uses `whitenoise.storage.CompressedStaticFilesStorage` with `STATIC_ROOT = BASE_DIR / "staticfiles"` and `WHITENOISE_AUTOREFRESH = DEBUG or not STATIC_ROOT.is_dir()`. This keeps `WhiteNoiseMiddleware` active in `MIDDLEWARE` while eliminating the missing-`staticfiles/` startup warning during local runs and tests when `collectstatic` has not been executed.
+
+## Authentication, Permissions, and User Administration
+
+- **Immediate rejection of deactivated users**: `SIMPLE_JWT["CHECK_USER_IS_ACTIVE"] = True` and `JWTAuthentication` queries the user row on each authenticated request, so setting `is_active=False` invalidates both existing access tokens and refresh tokens immediately.
+- **Role creation vs. role editing**: `POST /api/users/` restricts `role` to `auditor` or `technician` (`admin` creation via API is rejected with HTTP 400). `PATCH /api/users/<id>/` accepts valid `User.Role` choices (`admin`, `auditor`, `technician`) while enforcing that admins cannot change their own role or deactivate themselves, and the last active admin can never be deactivated or demoted (checked inside `transaction.atomic()` with `select_for_update()`).
+- **Password validation**: Both user creation and `POST /api/users/<id>/set-password/` disable DRF whitespace trimming (`trim_whitespace=False`) so leading/trailing spaces are rejected rather than stripped, enforce 12–128 characters with zero whitespace, and run Django's configured `AUTH_PASSWORD_VALIDATORS`.
+- **Uniform error envelope**: `config.exceptions.custom_exception_handler` (plus JSON `handler404`/`handler500`) normalizes all errors into `{"detail", "code", "field_errors"}`.
 
 ## Data Model Decisions
 

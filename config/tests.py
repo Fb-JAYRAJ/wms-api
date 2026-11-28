@@ -1,12 +1,18 @@
 import importlib
 import os
+import warnings
 from unittest.mock import patch
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.test import SimpleTestCase, TestCase
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.test import APIRequestFactory
+from whitenoise.middleware import WhiteNoiseMiddleware
 
 import config.settings as settings_module
+from config.exceptions import ConflictError, custom_exception_handler
 
 
 class HealthAndSettingsTests(TestCase):
@@ -23,6 +29,76 @@ class HealthAndSettingsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok", "database": "ok"})
 
+    def test_unknown_route_returns_contract_404_json(self):
+        response = self.client.get("/api/does-not-exist/")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            response.json(),
+            {"detail": "Not found.", "code": "not_found", "field_errors": {}},
+        )
+
+
+class ExceptionHandlerTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+
+    def _handle(self, exc):
+        request = self.factory.get("/api/test/")
+        return custom_exception_handler(exc, {"request": request, "view": None})
+
+    def test_conflict_error_shape(self):
+        response = self._handle(ConflictError("Location B2 is occupied.", code="location_occupied"))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            response.data,
+            {
+                "detail": "Location B2 is occupied.",
+                "code": "location_occupied",
+                "field_errors": {},
+            },
+        )
+
+    def test_django_and_drf_validation_errors_normalize_to_contract_shape(self):
+        drf_response = self._handle(
+            ValidationError({"quantity": ["Ensure this value is greater than 0."]})
+        )
+        self.assertEqual(drf_response.status_code, 400)
+        self.assertEqual(drf_response.data["field_errors"], {
+            "quantity": ["Ensure this value is greater than 0."]
+        })
+        self.assertEqual(set(drf_response.data.keys()), {"detail", "code", "field_errors"})
+
+        django_response = self._handle(DjangoValidationError({"code": ["Invalid location."]}))
+        self.assertEqual(django_response.status_code, 400)
+        self.assertEqual(django_response.data["field_errors"], {"code": ["Invalid location."]})
+        self.assertEqual(set(django_response.data.keys()), {"detail", "code", "field_errors"})
+
+        non_field = self._handle(ValidationError("Operation rejected.", code="invalid_state"))
+        self.assertEqual(non_field.status_code, 400)
+        self.assertEqual(
+            non_field.data,
+            {
+                "detail": "Operation rejected.",
+                "code": "invalid_state",
+                "field_errors": {},
+            },
+        )
+
+    def test_permission_and_not_found_normalize_to_contract_shape(self):
+        forbidden = self._handle(PermissionDenied("Forbidden."))
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertEqual(
+            forbidden.data,
+            {"detail": "Forbidden.", "code": "permission_denied", "field_errors": {}},
+        )
+
+        not_found = self._handle(NotFound("Missing item."))
+        self.assertEqual(not_found.status_code, 404)
+        self.assertEqual(
+            not_found.data,
+            {"detail": "Missing item.", "code": "not_found", "field_errors": {}},
+        )
+
 
 class SettingsConfigurationTests(SimpleTestCase):
     def test_timezone_and_debug_defaults(self):
@@ -30,6 +106,16 @@ class SettingsConfigurationTests(SimpleTestCase):
         self.assertTrue(settings.USE_TZ)
         self.assertFalse(settings.DEBUG)
         self.assertEqual(settings.AUTH_USER_MODEL, "accounts.User")
+        self.assertTrue(settings.WHITENOISE_AUTOREFRESH)
+
+    def test_whitenoise_middleware_emits_no_warning_without_staticfiles_dir(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            WhiteNoiseMiddleware(lambda request: None)
+        self.assertEqual(
+            [str(w.message) for w in caught if "No directory at" in str(w.message)],
+            [],
+        )
 
     def test_env_overrides_for_sqlite_database_url_hosts_cors_and_debug(self):
         try:
