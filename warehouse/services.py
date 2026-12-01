@@ -137,7 +137,7 @@ def unload_pallet(*, user, location_code: str) -> tuple[Location, Pallet]:
             )
 
         pallet = (
-            Pallet.objects.select_for_update()
+            Pallet.objects.select_for_update(of=("self",))
             .select_related("location", "loaded_by", "unloaded_by")
             .filter(location=location, status=Pallet.Status.STORED)
             .first()

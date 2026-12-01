@@ -9,12 +9,15 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
+from django.db.backends.postgresql.base import DatabaseWrapper as PgDatabaseWrapper
 from django.db.models import ProtectedError
+from django.db.models.query import QuerySet
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -697,6 +700,61 @@ class WarehouseAPITests(TestCase):
             shuttle_res = tech_client.get("/api/shuttle/")
             self.assertEqual(shuttle_res.status_code, 200)
             self.assertEqual(shuttle_res.json()["status"], shuttle_status)
+
+    def test_unload_pallet_restricts_for_update_to_self_on_postgres_sql(self):
+        tech_client = self._client_for("wh_tech", "TechPassword123!")
+        load_res = tech_client.post(
+            "/api/operations/load/",
+            self._load_payload(pallet_number="PLT-A5", barcode="BC-A5", location="A5"),
+            format="json",
+        )
+        self.assertEqual(load_res.status_code, 201)
+
+        captured_queries = []
+        original_first = QuerySet.first
+
+        def capturing_first(qs):
+            if qs.model is Pallet and qs.query.select_for_update:
+                captured_queries.append(qs.query.clone())
+            return original_first(qs)
+
+        with patch.object(QuerySet, "first", capturing_first):
+            unload_res = tech_client.post(
+                "/api/operations/unload/",
+                {"location": "A5"},
+                format="json",
+            )
+
+        self.assertEqual(unload_res.status_code, 200)
+        self.assertEqual(len(captured_queries), 1)
+        query = captured_queries[0]
+        self.assertEqual(query.select_for_update_of, ("self",))
+
+        pg_conn = PgDatabaseWrapper(
+            {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": "wms_db",
+                "USER": "u",
+                "PASSWORD": "p",
+                "HOST": "localhost",
+                "PORT": "5432",
+                "OPTIONS": {},
+                "TIME_ZONE": settings.TIME_ZONE,
+                "CONN_MAX_AGE": 0,
+                "CONN_HEALTH_CHECKS": False,
+                "AUTOCOMMIT": True,
+                "ATOMIC_REQUESTS": False,
+            }
+        )
+        query.set_limits(high=1)
+        with patch.object(pg_conn, "get_autocommit", return_value=False):
+            pg_conn.features.__dict__["has_select_for_update_of"] = True
+            pg_conn.features.__dict__["supports_select_for_update_with_limit"] = True
+            sql, _ = query.get_compiler(connection=pg_conn).as_sql()
+
+        self.assertIn("LEFT OUTER JOIN", sql)
+        self.assertIn('FOR UPDATE OF "warehouse_pallet"', sql)
+        self.assertFalse(sql.rstrip().endswith("FOR UPDATE"))
 
     def test_integrity_error_race_mapping_returns_409_codes(self):
         b2 = Location.objects.get(code="B2")
